@@ -188,7 +188,7 @@ class RequestQueue {
     while (_items.length > maxSize) {
       final dropped = _items.removeAt(0);
       _settle(dropped,
-          DeliveryResult(DeliveryStatus.dropped, error: 'queue_full'));
+          const DeliveryResult(DeliveryStatus.dropped, error: 'queue_full'));
     }
     final completer = Completer<DeliveryResult>();
     _waiters[request.id] = completer;

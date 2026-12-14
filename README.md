@@ -9,18 +9,17 @@ Identify customers, track events and sessions, and send push notifications from 
 
 ## Requirements
 
-- Flutter 3.22 or later, Dart 3.4 or later
+- Flutter 3.27 or later, Dart 3.6 or later
 - Android API 21 or later (24 when your app uses firebase_messaging 17), iOS 12 or later
 - For push: Firebase Cloud Messaging set up in your app (`firebase_core` and `firebase_messaging`)
 
 ## Install
 
-```yaml
-dependencies:
-  tappd_flutter_sdk:
-    git:
-      url: https://github.com/gotappd/tappd-flutter-sdk.git
+```bash
+flutter pub add tappd_flutter_sdk
 ```
+
+Full guide: [docs.tappd.io/mobile-sdk/flutter](https://docs.tappd.io/mobile-sdk/flutter).
 
 ## Start the SDK
 

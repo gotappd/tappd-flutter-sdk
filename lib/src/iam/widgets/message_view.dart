@@ -460,7 +460,7 @@ class _BannerLayout extends StatelessWidget {
     final config = args.config;
     final position = (config['position'] ?? 'top').toString();
     final parts = partitionBlocksByRowPin(args.blocks);
-    final edge = const BorderSide(color: Color(0xFFE0E0E0));
+    const edge = BorderSide(color: Color(0xFFE0E0E0));
     final deco = _surfaceDecoration(args);
     final banner = Container(
       width: double.infinity,

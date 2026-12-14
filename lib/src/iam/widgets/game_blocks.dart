@@ -498,7 +498,7 @@ class _WheelGameState extends State<_WheelGame> with TickerProviderStateMixin, _
     final revealed = state.phase == IamGamePhase.revealed ? state.result : null;
 
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: 4).add(EdgeInsets.all(pad)),
+      padding: const EdgeInsets.symmetric(vertical: 4).add(EdgeInsets.all(pad)),
       child: LayoutBuilder(builder: (context, box) {
         final avail = box.maxWidth.isFinite ? box.maxWidth : want;
         final size = math.max(120.0, math.min(want, avail));
@@ -1308,7 +1308,7 @@ class _ScratchCoverPainter extends CustomPainter {
     final tw = size.width / scratchCols;
     final th = size.height / scratchRows;
     final short = math.min(tw, th);
-    final white = const Color(0xFFFFFFFF);
+    const white = Color(0xFFFFFFFF);
     for (var i = 0; i < scratchCols * scratchRows; i++) {
       final c = i % scratchCols;
       final r = i ~/ scratchCols;
