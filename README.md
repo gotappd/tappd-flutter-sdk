@@ -10,7 +10,7 @@ Identify customers, track events and sessions, and send push notifications from 
 ## Requirements
 
 - Flutter 3.27 or later, Dart 3.6 or later
-- Android API 21 or later (24 when your app uses firebase_messaging 17), iOS 12 or later
+- Android API 21 or later, iOS 13 or later. With firebase_messaging 17: Android API 24 and iOS 15.
 - For push: Firebase Cloud Messaging set up in your app (`firebase_core` and `firebase_messaging`)
 
 ## Install
