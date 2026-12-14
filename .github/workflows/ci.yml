@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Analyze and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Lowest dependency versions
+        run: |
+          flutter pub downgrade
+          flutter analyze lib
+          flutter test
+      - name: Publish check
+        run: flutter pub publish --dry-run
+
+  ios:
+    name: iOS simulator
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Boot an iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          devices = json.load(sys.stdin)['devices']
+          iphones = [d for runtime, ds in sorted(devices.items(), reverse=True) if 'iOS' in runtime for d in ds if d['name'].startswith('iPhone')]
+          print(iphones[0]['udid'])
+          ")
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          echo "SIMULATOR=$UDID" >> "$GITHUB_ENV"
+      - name: Integration test on the simulator
+        working-directory: example
+        run: |
+          flutter pub get
+          flutter test integration_test/sdk_test.dart -d "$SIMULATOR"
+      - name: Build the example app for iOS (no signing)
+        working-directory: example
+        run: flutter build ios --debug --simulator
