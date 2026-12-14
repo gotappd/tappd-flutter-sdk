@@ -12,6 +12,7 @@ import 'package:tappd_flutter_sdk/tappd_flutter_sdk.dart';
 const appId = String.fromEnvironment('TAPPD_APP_ID');
 const apiUrl = String.fromEnvironment('TAPPD_API_URL',
     defaultValue: 'https://sdk.tappd.io/api/v1/sdk');
+const memberId = String.fromEnvironment('TAPPD_MEMBER_ID', defaultValue: 'member-123');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -58,6 +59,9 @@ class ExampleApp extends StatelessWidget {
       title: 'Tappd Flutter example',
       theme: ThemeData(colorSchemeSeed: const Color(0xFF5A822B)),
       navigatorObservers: [TappdNavigatorObserver()],
+      // Shows Tappd in-app messages above every screen.
+      builder: (context, child) =>
+          tappd == null ? child! : TappdInAppMessageHost(child: child!),
       initialRoute: '/',
       routes: {
         '/': (_) => HomeScreen(tappd: tappd, firebaseReady: firebaseReady),
@@ -78,7 +82,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _memberId = TextEditingController(text: 'member-123');
+  final _memberId = TextEditingController(text: memberId);
   final _email = TextEditingController(text: 'sam@example.com');
   final List<String> _log = [];
 
@@ -134,6 +138,13 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => _run('Register',
                 (t) => t.setPushToken('example-test-token-${t.deviceId}')),
             child: const Text('Register a test push token'),
+          ),
+          OutlinedButton(
+            onPressed: () => _run('Messages', (t) async {
+              await t.inAppMessages.syncInAppMessages();
+              return '${t.inAppMessages.cachedMessages.length} waiting';
+            }),
+            child: const Text('Check for messages'),
           ),
           OutlinedButton(
             onPressed: () => Navigator.of(context).pushNamed('/rewards'),

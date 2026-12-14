@@ -4,14 +4,13 @@ Identify customers, track events and sessions, and send push notifications from 
 
 - Works offline: requests wait on the device and are sent in order when the network is back.
 - Registers the device's FCM token with Tappd next to your existing `firebase_messaging` setup, without taking over your notification handling.
+- Shows in-app messages (modals, full screens, banners, toasts, forms and games) designed in Tappd.
 - Same data model as the Tappd React Native SDK, so events, sessions and customers look the same in Tappd.
-
-In-app messages and banners are not in this version yet. See [Roadmap](#roadmap).
 
 ## Requirements
 
 - Flutter 3.22 or later, Dart 3.4 or later
-- Android API 21 or later, iOS 12 or later
+- Android API 21 or later (24 when your app uses firebase_messaging 17), iOS 12 or later
 - For push: Firebase Cloud Messaging set up in your app (`firebase_core` and `firebase_messaging`)
 
 ## Install
@@ -107,7 +106,7 @@ await push.handleInitialMessage(initial);
 2. Registers again when the token rotates (`onTokenRefresh`), when a different customer signs in, and once a day.
 3. Reports taps on Tappd notifications (`onMessageOpenedApp`) so opens show in your campaign and journey reports.
 
-It never requests permission, shows a notification, sets `onBackgroundMessage` or listens to `onMessage`. Those stay with your app. Notifications that didn't come from Tappd are ignored.
+It never requests permission, shows a notification or sets `onBackgroundMessage`. Those stay with your app. It listens to `onMessage` only to show in-app messages sent by Tappd sync pushes; your own `onMessage` listener still gets every message. Notifications that didn't come from Tappd are ignored.
 
 ### Without the helper
 
@@ -131,6 +130,71 @@ await TappdSDK.instance.trackPushDismissed(message, actionId: 'action_2'); // a 
 ```
 
 `trackPushDismissed` without a button records a `push_notification.dismissed` event. FCM doesn't tell an app when a notification is swiped away, so you can only report that if you show notifications yourself and detect it.
+
+## In-app messages
+
+Add the host once, around your navigator. It shows messages from your journeys and campaigns above every screen, one at a time.
+
+```dart
+MaterialApp(
+  builder: (context, child) => TappdInAppMessageHost(child: child!),
+);
+
+// go_router
+MaterialApp.router(
+  routerConfig: router,
+  builder: (context, child) => TappdInAppMessageHost(child: child!),
+);
+```
+
+The SDK fetches messages at start, after `identify`, on screen changes and every 60 seconds while the person is active. Messages triggered by an event show when you `track` it.
+
+Supported:
+
+- Layouts: modal, popup, full screen, banner (top, bottom, center) and notification toast, with pages, swipe and the close button.
+- Blocks: text, image (shapes, borders, links), button, row, spacer, countdown, HTML (in a web view, links open outside), form and input fields.
+- Games: spin the wheel, scratch card and gift boxes. The prize comes from Tappd.
+- Button actions: close, link, track an event, update the profile, play the game, copy the code.
+- The Android back button closes a message before it reaches your navigator.
+
+Links from messages open with url_launcher. To route deep links yourself, pass `onOpenLink`:
+
+```dart
+TappdInAppMessageHost(
+  onOpenLink: (uri) async {
+    if (uri.scheme != 'loyalmate') return false; // let the SDK open web links
+    router.go(uri.path);
+    return true;
+  },
+  child: child!,
+);
+```
+
+Messages use the platform font. Pass `textStyle: TextStyle(fontFamily: 'Inter')` to use your app's font.
+
+### Control when messages show
+
+```dart
+const TappdConfig(
+  appId: 'YOUR_APP_ID',
+  inAppMessages: TappdInAppMessageSettings(
+    autoDisplay: false,          // show them yourself
+    pollingInterval: Duration(minutes: 2),
+  ),
+);
+
+await TappdSDK.instance.inAppMessages.displayPendingMessages(forceRefresh: true);
+```
+
+To draw messages yourself, call `TappdSDK.instance.inAppMessages.setMessageRenderCallback((message) { ... })` instead of adding the host, and report what happens with `trackMessageEvent`, `processInAppButtonInteraction`, `submitInAppForm` and `dismissMessage`.
+
+### Banner placements
+
+```dart
+final banners = await TappdSDK.instance.inAppMessages.getBanners('home');
+final displayId = await TappdSDK.instance.inAppMessages
+    .trackBannerDisplay(banner['bannerId'], banner['variantId'], 'home');
+```
 
 ## Offline and retries
 
@@ -158,6 +222,7 @@ Events sent from the queue get the time Tappd receives them. The original device
 | `maxQueueAge` | 7 days | Oldest queued request kept |
 | `httpClient` | `http.Client()` | For proxies, pinning or tests |
 | `storage` | shared_preferences | Implement `TappdStorage` to use your own |
+| `inAppMessages` | on, automatic | `TappdInAppMessageSettings` |
 
 ## Example app
 
@@ -166,7 +231,7 @@ cd example
 flutter run --dart-define=TAPPD_APP_ID=YOUR_TEST_APP_ID
 ```
 
-On an Android emulator talking to a local api-sdk, add `--dart-define=TAPPD_API_URL=http://10.0.2.2:3002/api/v1/sdk`. Add `google-services.json` (Android) or `GoogleService-Info.plist` (iOS) to try real push. Without them, the example registers a test token instead.
+On an Android emulator talking to a local api-sdk, add `--dart-define=TAPPD_API_URL=http://10.0.2.2:3002/api/v1/sdk`. Debug builds of the example allow plain HTTP for that; release builds don't. Add `google-services.json` (Android) or `GoogleService-Info.plist` (iOS) to try real push. Without them, the example registers a test token instead.
 
 ## Tests
 
@@ -181,10 +246,10 @@ End-to-end against a local or test workspace (never production):
 TAPPD_E2E_APP_ID=YOUR_TEST_APP_ID TAPPD_E2E_API_URL=http://localhost:3002/api/v1/sdk flutter test test/live_api_test.dart
 ```
 
-## Roadmap
+## Not in this version
 
-- In-app messages and banners. The React Native renderer is about 4,000 lines of React Native views and a WebView for HTML messages. A Flutter port needs its own widget renderer for the block layout, games and forms. The API calls it uses (`GET /in-app-messages`, `/delivered`, `/interactions`, `/dismiss`, `/play`) can be reused unchanged.
-- Unregister a device on sign-out (needs an API endpoint).
+- Geofences, Live Activities and the preference center link from the React Native SDK.
+- Unregistering a device on sign-out (needs an API endpoint).
 
 ## License
 

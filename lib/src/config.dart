@@ -1,6 +1,7 @@
 import 'package:http/http.dart' as http;
 
 import 'device_info.dart';
+import 'iam/iam_manager.dart';
 import 'storage.dart';
 
 /// Settings for [TappdSDK.initialize].
@@ -18,6 +19,7 @@ class TappdConfig {
     this.deviceInfoProvider,
     this.observeAppLifecycle = true,
     this.logger,
+    this.inAppMessages = const TappdInAppMessageSettings(),
   });
 
   /// App ID from Tappd: Settings → Apps → your Android or iOS app.
@@ -57,6 +59,9 @@ class TappdConfig {
 
   /// Receives SDK log lines when [debug] is on. Default: debugPrint.
   final void Function(String message)? logger;
+
+  /// In-app message settings. Add `TappdInAppMessageHost` to show them.
+  final TappdInAppMessageSettings inAppMessages;
 }
 
 /// Customer fields for [TappdSDK.identify].

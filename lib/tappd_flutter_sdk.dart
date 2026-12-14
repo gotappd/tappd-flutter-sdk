@@ -5,6 +5,17 @@ library;
 
 export 'src/api_client.dart' show TappdApiClient, TappdHttpException;
 export 'src/config.dart';
+export 'src/iam/iam_manager.dart'
+    show
+        TappdInAppMessages,
+        TappdInAppMessage,
+        TappdInAppMessageSettings,
+        TappdMessageRenderCallback,
+        TappdLinkHandler;
+export 'src/iam/iam_games.dart' show IamGameResult;
+export 'src/iam/widgets/iam_host.dart';
+export 'src/iam/widgets/message_view.dart' show IamMessageView, IamDismiss;
+export 'src/iam/widgets/html_block.dart' show IamHtmlBuilder;
 export 'src/device_info.dart'
     show TappdDeviceInfo, TappdDeviceInfoProvider, PlatformDeviceInfoProvider;
 export 'src/navigator_observer.dart';

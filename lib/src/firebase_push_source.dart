@@ -39,6 +39,10 @@ class FirebasePushSource extends TappdPushSource {
       FirebaseMessaging.onMessageOpenedApp.map(tappdMessageFromRemote);
 
   @override
+  Stream<TappdPushMessage> get onMessage =>
+      FirebaseMessaging.onMessage.map(tappdMessageFromRemote);
+
+  @override
   Future<TappdPushMessage?> getInitialMessage() async {
     final m = await _messaging.getInitialMessage();
     return m == null ? null : tappdMessageFromRemote(m);
@@ -61,8 +65,10 @@ class TappdFirebaseMessaging {
   /// Registers the FCM token with Tappd, follows `onTokenRefresh` and reports
   /// opens of Tappd pushes from `onMessageOpenedApp`.
   ///
-  /// It doesn't request permission, show notifications, set
-  /// `onBackgroundMessage` or listen to `onMessage`: those stay with your app.
+  /// It doesn't request permission, show notifications or set
+  /// `onBackgroundMessage`: those stay with your app. It listens to
+  /// `onMessage` (a broadcast stream, so your own listener still gets every
+  /// message) only to act on Tappd in-app message sync pushes.
   static Future<TappdFirebaseMessaging> attach(
     TappdSDK sdk, {
     FirebaseMessaging? messaging,

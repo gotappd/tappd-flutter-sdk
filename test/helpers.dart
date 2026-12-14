@@ -67,6 +67,8 @@ class FakeTappdServer {
       jsonEncode(body), status,
       headers: {'content-type': 'application/json'});
 
+  static http.Response ok(Object data) => _json({'success': true, 'data': data});
+
   static http.Response error(int status, String message) =>
       _json({'success': false, 'error': message}, status);
 
@@ -114,6 +116,8 @@ Future<TappdSDK> createSdk(
   TestClock? clock,
   bool autoTrack = true,
   FakeDeviceInfo? device,
+  TappdInAppMessageSettings inAppMessages =
+      const TappdInAppMessageSettings(enabled: false),
 }) async {
   final sdk = await TappdSDK.create(
     TappdConfig(
@@ -124,6 +128,7 @@ Future<TappdSDK> createSdk(
       deviceInfoProvider: device ?? FakeDeviceInfo(),
       observeAppLifecycle: false,
       autoTrack: autoTrack,
+      inAppMessages: inAppMessages,
     ),
     clock: clock?.call,
     autoRetry: false,

@@ -2,7 +2,7 @@ name: tappd_flutter_sdk
 description: >-
   Tappd SDK for Flutter (iOS and Android). Identify customers, track events and
   sessions, register FCM push tokens and report push opens to Tappd.
-version: 0.1.0
+version: 0.2.0
 homepage: https://tappd.io
 repository: https://github.com/gotappd/tappd-flutter-sdk
 documentation: https://docs.tappd.io/mobile-sdk/flutter
@@ -18,6 +18,9 @@ dependencies:
   shared_preferences: ">=2.2.0 <3.0.0"
   device_info_plus: ">=10.0.0 <13.0.0"
   flutter_timezone: ">=2.0.0 <6.0.0"
+  # In-app messages: links and HTML blocks.
+  url_launcher: ">=6.2.0 <8.0.0"
+  webview_flutter: ">=4.4.0 <6.0.0"
   # Only used by package:tappd_flutter_sdk/firebase.dart. The constraint is wide on
   # purpose so the SDK fits next to the version your app already uses.
   firebase_messaging: ">=15.0.0 <18.0.0"

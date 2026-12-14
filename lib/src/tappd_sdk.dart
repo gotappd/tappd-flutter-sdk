@@ -7,6 +7,7 @@ import 'api_client.dart';
 import 'attribution.dart';
 import 'config.dart';
 import 'device_info.dart';
+import 'iam/iam_manager.dart';
 import 'ids.dart';
 import 'push_message.dart';
 import 'request_queue.dart';
@@ -73,6 +74,7 @@ class TappdSDK with WidgetsBindingObserver {
       log: _log,
       clock: clock,
     );
+    inAppMessages = TappdInAppMessages(_IamBridge(this), config.inAppMessages);
   }
 
   static TappdSDK? _instance;
@@ -147,6 +149,10 @@ class TappdSDK with WidgetsBindingObserver {
   late final AttributionStore _attribution;
   late final RequestQueue _queue;
 
+  /// In-app messages: fetch, display queue and tracking. Show them with
+  /// `TappdInAppMessageHost`.
+  late final TappdInAppMessages inAppMessages;
+
   late String _anonymousId;
   String? _externalId;
   String? _userId;
@@ -188,6 +194,8 @@ class TappdSDK with WidgetsBindingObserver {
     if (config.autoTrack) {
       unawaited(track('app.opened', {'isFirstLaunch': await _isFirstLaunch()}));
     }
+
+    await inAppMessages.start();
 
     // Send anything left from the last run, and refresh the push registration.
     unawaited(_queue.flush(force: true));
@@ -316,11 +324,13 @@ class TappdSDK with WidgetsBindingObserver {
       if (!started) _heartbeat();
       _screen?.startedAt = _clock();
       if (config.autoTrack) unawaited(track('app.foreground'));
+      inAppMessages.onForeground();
       unawaited(_queue.flush(force: true));
       unawaited(_registerPushIfNeeded());
     } else if (state == AppLifecycleState.paused && !_inBackground) {
       _inBackground = true;
       if (config.autoTrack) unawaited(track('app.background'));
+      inAppMessages.onBackground();
       _endScreen();
     }
   }
@@ -372,6 +382,7 @@ class TappdSDK with WidgetsBindingObserver {
 
     // Registers the push token for this customer (queued after identify).
     unawaited(_registerPushIfNeeded());
+    inAppMessages.onIdentify();
     return result;
   }
 
@@ -452,7 +463,7 @@ class TappdSDK with WidgetsBindingObserver {
       final touches = await _attribution.load();
       final timezone = _externalId != null ? await _timezoneIfChanged() : null;
 
-      return await _queue.enqueue('/track', {
+      final result = await _queue.enqueue('/track', {
         'eventName': eventName,
         'properties': _jsonSafe(properties ?? const {}),
         'sessionId': s.id,
@@ -468,6 +479,8 @@ class TappdSDK with WidgetsBindingObserver {
         'timestamp': now.toUtc().toIso8601String(),
         ..._basicDeviceInfo(),
       });
+      unawaited(inAppMessages.onEventTracked(eventName, result.response));
+      return result;
     } catch (e) {
       _log('track($eventName) failed: $e');
       return DeliveryResult(DeliveryStatus.dropped, error: e);
@@ -486,6 +499,7 @@ class TappdSDK with WidgetsBindingObserver {
     _touchSession();
     _screen = _Screen(screenName, _clock(), {...?properties});
     _log('Screen: $screenName');
+    inAppMessages.onScreen();
   }
 
   void _endScreen() {
@@ -820,6 +834,7 @@ class TappdSDK with WidgetsBindingObserver {
     await _storage.remove(StorageKeys.pushRegistration);
     await _storage.remove(StorageKeys.anonymousId);
     _anonymousId = await _loadOrCreate(StorageKeys.anonymousId, 'anon');
+    await inAppMessages.reset();
     _startNewSession();
     _log('Reset');
   }
@@ -842,6 +857,7 @@ class TappdSDK with WidgetsBindingObserver {
     _disposed = true;
     if (_observing) WidgetsBinding.instance.removeObserver(this);
     _queue.dispose();
+    inAppMessages.dispose();
     _api.close();
     if (identical(_instance, this)) _instance = null;
   }
@@ -895,4 +911,47 @@ class TappdSDK with WidgetsBindingObserver {
       debugPrint('[Tappd] $message');
     }
   }
+}
+
+class _IamBridge implements IamSdkBridge {
+  _IamBridge(this._sdk);
+  final TappdSDK _sdk;
+
+  @override
+  TappdApiClient get api => _sdk._api;
+  @override
+  RequestQueue get queue => _sdk._queue;
+  @override
+  TappdStorage get storage => _sdk._storage;
+  @override
+  DateTime now() => _sdk._clock();
+  @override
+  String get anonymousId => _sdk._anonymousId;
+  @override
+  String? get userId => _sdk._userId;
+  @override
+  String? get externalId => _sdk._externalId;
+  @override
+  String? get sessionId => _sdk._session?.id;
+  @override
+  Future<DeliveryResult> track(String eventName, Map<String, Object?> properties) =>
+      _sdk.track(eventName, properties);
+  @override
+  Future<void> recordTouch(Map<String, dynamic> message, String touchType) async {
+    String? s(Object? v) => v == null || v == '' ? null : v.toString();
+    await _sdk._attribution.record(
+      channel: 'in_app_message',
+      touchType: touchType,
+      messageId: s(message['_id']),
+      deliveryLogId: s(message['deliveryLogId']),
+      journeyId: s(message['journeyId']),
+      enrollmentId: s(message['enrollmentId']),
+      stepId: s(message['stepId']),
+      source: 'iam',
+      sessionId: _sdk._session?.id,
+    );
+  }
+
+  @override
+  void log(String message) => _sdk._log(message);
 }

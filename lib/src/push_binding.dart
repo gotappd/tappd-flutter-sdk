@@ -20,6 +20,10 @@ abstract class TappdPushSource {
   /// The notification that launched the app from a terminated state.
   Future<TappdPushMessage?> getInitialMessage();
 
+  /// Messages received while the app is in the foreground. Used for in-app
+  /// message sync pushes. Default: none.
+  Stream<TappdPushMessage> get onMessage => const Stream.empty();
+
   /// `android` or `ios`, or null to let the SDK decide.
   String? get platform => null;
 }
@@ -29,7 +33,8 @@ abstract class TappdPushSource {
 ///
 /// It only listens. It never requests permission, shows notifications, sets a
 /// background handler or consumes the initial message unless asked to, so it
-/// sits next to your own push handling without changing it.
+/// sits next to your own push handling without changing it. In-app message
+/// sync pushes received in the foreground fetch and show that message.
 class TappdPushBinding {
   TappdPushBinding._(this._sdk, this._source);
 
@@ -58,6 +63,10 @@ class TappdPushBinding {
       binding._subscriptions
           .add(source.onMessageOpenedApp.listen(binding._reportOpen));
     }
+    // In-app message sync and test pushes: fetch and show the message.
+    binding._subscriptions.add(source.onMessage.listen((m) {
+      unawaited(sdk.inAppMessages.handleForegroundPush(m.data));
+    }));
     unawaited(binding._fetchToken(tokenAttempts, tokenRetryDelay));
     if (trackOpens && readInitialMessage) {
       try {
@@ -92,6 +101,8 @@ class TappdPushBinding {
     final key = message.messageId ?? message.deliveryLogId;
     if (key != null && !_reportedOpens.add(key)) return;
     await _sdk.trackPushOpened(message);
+    // A push that links an in-app message shows it.
+    await _sdk.inAppMessages.handleNotificationOpen(message.data);
   }
 
   /// Stops listening.
