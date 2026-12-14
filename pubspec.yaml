@@ -4,6 +4,7 @@ description: >-
   sessions, register FCM push tokens and show in-app messages.
 version: 0.2.0
 homepage: https://tappd.io
+repository: https://github.com/gotappd/tappd-flutter-sdk
 documentation: https://docs.tappd.io/mobile-sdk/flutter
 
 environment:
