@@ -1,8 +1,9 @@
 name: tappd_flutter_sdk
 description: >-
   Tappd SDK for Flutter (iOS and Android): identify customers, track events and
-  sessions, register FCM push tokens and show in-app messages.
-version: 0.2.0
+  sessions, register FCM push tokens, show in-app messages and record
+  geofence visits.
+version: 0.3.0
 homepage: https://tappd.io
 repository: https://github.com/gotappd/tappd-flutter-sdk
 documentation: https://docs.tappd.io/mobile-sdk/flutter

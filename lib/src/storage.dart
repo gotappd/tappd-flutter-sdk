@@ -11,8 +11,15 @@ abstract class TappdStorage {
   Future<void> remove(String key);
 }
 
+/// Storage that caches values in memory and can read them again from disk.
+/// Geofencing reloads before reading its state, because a background isolate
+/// may have changed it.
+abstract class ReloadableStorage implements TappdStorage {
+  Future<void> reload();
+}
+
 /// Storage backed by `shared_preferences`.
-class SharedPreferencesStorage implements TappdStorage {
+class SharedPreferencesStorage implements ReloadableStorage {
   SharedPreferencesStorage();
 
   SharedPreferences? _prefs;
@@ -22,6 +29,11 @@ class SharedPreferencesStorage implements TappdStorage {
 
   @override
   Future<String?> getString(String key) async => (await _p).getString(key);
+
+  @override
+  Future<void> reload() async {
+    await (await _p).reload();
+  }
 
   @override
   Future<void> setString(String key, String value) async {
@@ -66,4 +78,8 @@ class StorageKeys {
   static const pushToken = '_tappd_push_token';
   static const pushRegistration = '_tappd_push_registration';
   static const attributionTouches = '_tappd_attribution_touches';
+
+  /// Queue of an SDK made with [TappdSDK.createForBackground], kept apart so
+  /// the app and a background isolate never send the same request.
+  static const backgroundQueue = '_tappd_queue_background';
 }

@@ -111,6 +111,7 @@ class RequestQueue {
     this.maxBackoff = const Duration(minutes: 5),
     this.maxServerFailures = 10,
     this.autoRetry = true,
+    this.storageKey = StorageKeys.queue,
     this.onSettled,
     void Function(String message)? log,
     DateTime Function()? clock,
@@ -131,6 +132,9 @@ class RequestQueue {
 
   /// Schedule retries with a timer. Off in tests, which call [flush] directly.
   final bool autoRetry;
+
+  /// Where the queue is saved.
+  final String storageKey;
   SettledCallback? onSettled;
   final void Function(String message) _log;
   final DateTime Function() _clock;
@@ -152,7 +156,7 @@ class RequestQueue {
   Future<void> load() async {
     if (_loaded) return;
     _loaded = true;
-    final raw = await _storage.getString(StorageKeys.queue);
+    final raw = await _storage.getString(storageKey);
     if (raw == null || raw.isEmpty) return;
     try {
       final list = jsonDecode(raw);
@@ -169,7 +173,7 @@ class RequestQueue {
         }
       }
     } catch (_) {
-      await _storage.remove(StorageKeys.queue);
+      await _storage.remove(storageKey);
     }
   }
 
@@ -334,9 +338,9 @@ class RequestQueue {
     _persistChain = _persistChain.then((_) async {
       try {
         if (snapshot == '[]') {
-          await _storage.remove(StorageKeys.queue);
+          await _storage.remove(storageKey);
         } else {
-          await _storage.setString(StorageKeys.queue, snapshot);
+          await _storage.setString(storageKey, snapshot);
         }
       } catch (e) {
         _log('Could not save the queue: $e');
@@ -353,7 +357,8 @@ class RequestQueue {
   /// Removes every queued request (used by reset when asked to).
   Future<void> clear() async {
     for (final r in List.of(_items)) {
-      _settle(r, const DeliveryResult(DeliveryStatus.dropped, error: 'cleared'));
+      _settle(
+          r, const DeliveryResult(DeliveryStatus.dropped, error: 'cleared'));
     }
     _items.clear();
     _persist();

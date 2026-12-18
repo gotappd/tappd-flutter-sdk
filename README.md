@@ -5,6 +5,7 @@ Identify customers, track events and sessions, and send push notifications from 
 - Works offline: requests wait on the device and are sent in order when the network is back.
 - Registers the device's FCM token with Tappd next to your existing `firebase_messaging` setup, without taking over your notification handling.
 - Shows in-app messages (modals, full screens, banners, toasts, forms and games) designed in Tappd.
+- Records geofence entries, exits and dwells for journeys and segments, with the location library you choose.
 - Same data model as the Tappd React Native SDK, so events, sessions and customers look the same in Tappd.
 
 ## Requirements
@@ -195,6 +196,78 @@ final displayId = await TappdSDK.instance.inAppMessages
     .trackBannerDisplay(banner['bannerId'], banner['variantId'], 'home');
 ```
 
+## Geofencing
+
+Create geofences in Tappd (**Audience → Geofences**). When a customer enters, leaves or stays in one, Tappd records `geofence.entered`, `geofence.exited` or `geofence.dwelled` with `geofenceId`, `geofenceName` and the properties you set on the geofence. Use these events to start journeys and build segments.
+
+The SDK picks the geofences to watch, keeps them up to date and sends the crossings. A phone watches only about 20 regions per app, so the SDK watches the nearest ones. It fetches again after the device moves far enough, and at least every 12 hours. It also times dwell, so your location library only reports entries and exits.
+
+Watching regions on the device is done by a location library, through a small `TappdGeofenceMonitor`. This example uses [native_geofence](https://pub.dev/packages/native_geofence). Its crossings arrive in a background isolate, so they go to `TappdSDK.handleGeofenceEventInBackground` with the same config as the app:
+
+```dart
+import 'package:native_geofence/native_geofence.dart';
+import 'package:tappd_flutter_sdk/tappd_flutter_sdk.dart';
+
+const tappdConfig = TappdConfig(appId: 'YOUR_APP_ID');
+
+class NativeGeofenceMonitor extends TappdGeofenceMonitor {
+  @override
+  Future<void> setRegions(List<TappdGeofence> regions) async {
+    final manager = NativeGeofenceManager.instance;
+    await manager.removeAllGeofences();
+    for (final g in regions) {
+      await manager.createGeofence(
+        Geofence(
+          id: g.id,
+          location: Location(latitude: g.latitude, longitude: g.longitude),
+          radiusMeters: g.radius,
+          // Both, for every geofence: the SDK sends only what it records.
+          triggers: {GeofenceEvent.enter, GeofenceEvent.exit},
+          iosSettings: const IosGeofenceSettings(initialTrigger: true),
+          androidSettings:
+              AndroidGeofenceSettings(
+                  initialTriggers: {GeofenceEvent.enter, GeofenceEvent.exit}),
+        ),
+        tappdGeofenceTriggered,
+      );
+    }
+  }
+
+  // Optional: with a position, Tappd returns the nearest geofences.
+  // For example with geolocator: Geolocator.getLastKnownPosition().
+  @override
+  Future<TappdLatLng?> currentPosition() async => null;
+}
+
+@pragma('vm:entry-point')
+Future<void> tappdGeofenceTriggered(GeofenceCallbackParams params) async {
+  final trigger = switch (params.event) {
+    GeofenceEvent.enter => TappdGeofenceTrigger.enter,
+    GeofenceEvent.exit => TappdGeofenceTrigger.exit,
+    GeofenceEvent.dwell => TappdGeofenceTrigger.dwell,
+  };
+  for (final g in params.geofences) {
+    await TappdSDK.handleGeofenceEventInBackground(tappdConfig, g.id, trigger,
+        at: params.triggeredAt);
+  }
+}
+```
+
+Start it on every app launch, once the customer has given location permission. Crossings while the app is closed need "Always" permission, and the platform setup in the native_geofence README.
+
+```dart
+await NativeGeofenceManager.instance.initialize();
+await TappdSDK.instance.geofencing.start(NativeGeofenceMonitor());
+```
+
+If your app follows the device's location, pass it on with `geofencing.updatePosition(TappdLatLng(lat, lng))`, and the SDK fetches again when it needs to. Call `geofencing.stop()` when the customer turns location off.
+
+Good to know:
+
+* The SDK sends a dwell when its time is up while the app is open. Otherwise it sends the dwell at the exit, or the next time the app opens, with the time the dwell was reached.
+* Tappd ignores a repeat of the same crossing within a minute, and applies the cooldown set on the geofence.
+* Reports are queued and retried like other events. Reports from the background isolate use their own queue.
+
 ## Offline and retries
 
 Every request goes through a queue on the device (shared_preferences):
@@ -247,7 +320,7 @@ TAPPD_E2E_APP_ID=YOUR_TEST_APP_ID TAPPD_E2E_API_URL=http://localhost:3002/api/v1
 
 ## Not in this version
 
-- Geofences, Live Activities and the preference center link from the React Native SDK.
+- Live Activities and the preference center link from the React Native SDK.
 - Unregistering a device on sign-out (needs an API endpoint).
 
 ## License

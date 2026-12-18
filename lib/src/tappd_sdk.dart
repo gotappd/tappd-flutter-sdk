@@ -7,6 +7,7 @@ import 'api_client.dart';
 import 'attribution.dart';
 import 'config.dart';
 import 'device_info.dart';
+import 'geofencing.dart';
 import 'iam/iam_manager.dart';
 import 'ids.dart';
 import 'push_message.dart';
@@ -59,10 +60,12 @@ class TappdSDK with WidgetsBindingObserver {
     required TappdDeviceInfoProvider deviceInfoProvider,
     required DateTime Function() clock,
     required bool autoRetry,
+    bool background = false,
   })  : _storage = storage,
         _api = api,
         _deviceInfoProvider = deviceInfoProvider,
-        _clock = clock {
+        _clock = clock,
+        _background = background {
     _attribution = AttributionStore(storage, clock: clock);
     _queue = RequestQueue(
       storage: storage,
@@ -70,11 +73,20 @@ class TappdSDK with WidgetsBindingObserver {
       maxSize: config.maxQueueSize,
       maxAge: config.maxQueueAge,
       autoRetry: autoRetry,
+      storageKey: background ? StorageKeys.backgroundQueue : StorageKeys.queue,
       onSettled: _onSettled,
       log: _log,
       clock: clock,
     );
     inAppMessages = TappdInAppMessages(_IamBridge(this), config.inAppMessages);
+    geofencing = TappdGeofencing(
+      storage: storage,
+      fetch: (position) => getGeofences(position: position),
+      report: (id, trigger, position, at) =>
+          reportGeofenceEvent(id, trigger, position: position, at: at),
+      clock: clock,
+      log: _log,
+    );
   }
 
   static TappdSDK? _instance;
@@ -83,7 +95,8 @@ class TappdSDK with WidgetsBindingObserver {
   static TappdSDK get instance {
     final i = _instance;
     if (i == null) {
-      throw StateError('Call TappdSDK.initialize() before using TappdSDK.instance.');
+      throw StateError(
+          'Call TappdSDK.initialize() before using TappdSDK.instance.');
     }
     return i;
   }
@@ -114,6 +127,48 @@ class TappdSDK with WidgetsBindingObserver {
     TappdConfig config, {
     @visibleForTesting DateTime Function()? clock,
     @visibleForTesting bool autoRetry = true,
+  }) =>
+      _create(config, clock: clock, autoRetry: autoRetry);
+
+  /// Builds a light SDK for a background isolate, such as a geofence or
+  /// background push callback. It reads the customer saved by the app, and
+  /// starts no session, lifecycle tracking, in-app messages or push
+  /// registration. Its offline queue is kept apart from the app's. Call
+  /// [dispose] when done.
+  static Future<TappdSDK> createForBackground(
+    TappdConfig config, {
+    @visibleForTesting DateTime Function()? clock,
+    @visibleForTesting bool autoRetry = true,
+  }) =>
+      _create(config, clock: clock, autoRetry: autoRetry, background: true);
+
+  /// Reports a geofence crossing from a background isolate, where
+  /// [initialize] hasn't run: for example the callback of `native_geofence`.
+  /// Sends the crossing (and any dwell it completes) and waits for the send.
+  /// Pass the same [TappdConfig] the app uses.
+  static Future<void> handleGeofenceEventInBackground(
+    TappdConfig config,
+    String geofenceId,
+    TappdGeofenceTrigger trigger, {
+    TappdLatLng? position,
+    DateTime? at,
+    @visibleForTesting DateTime Function()? clock,
+  }) async {
+    final sdk = await createForBackground(config, clock: clock);
+    try {
+      await sdk.geofencing
+          .handleEvent(geofenceId, trigger, position: position, at: at);
+      await sdk._queue.settled();
+    } finally {
+      sdk.dispose();
+    }
+  }
+
+  static Future<TappdSDK> _create(
+    TappdConfig config, {
+    DateTime Function()? clock,
+    bool autoRetry = true,
+    bool background = false,
   }) async {
     if (config.appId.trim().isEmpty) {
       throw ArgumentError.value(config.appId, 'appId', 'App ID is required');
@@ -129,6 +184,7 @@ class TappdSDK with WidgetsBindingObserver {
           config.deviceInfoProvider ?? PlatformDeviceInfoProvider(),
       clock: clock ?? DateTime.now,
       autoRetry: autoRetry,
+      background: background,
     );
     await sdk._start();
     return sdk;
@@ -152,6 +208,13 @@ class TappdSDK with WidgetsBindingObserver {
   /// In-app messages: fetch, display queue and tracking. Show them with
   /// `TappdInAppMessageHost`.
   late final TappdInAppMessages inAppMessages;
+
+  /// Geofencing: start it with a [TappdGeofenceMonitor] for your location
+  /// library, and the SDK keeps the nearest geofences watched and reports
+  /// entries, exits and dwells.
+  late final TappdGeofencing geofencing;
+
+  final bool _background;
 
   late String _anonymousId;
   String? _externalId;
@@ -183,6 +246,12 @@ class TappdSDK with WidgetsBindingObserver {
       _deviceInfo = TappdDeviceInfo(platform: tappdPlatformName());
     }
     await _queue.load();
+
+    if (_background) {
+      unawaited(_queue.flush(force: true));
+      _log('Started in the background');
+      return;
+    }
 
     _startNewSession();
 
@@ -325,12 +394,14 @@ class TappdSDK with WidgetsBindingObserver {
       _screen?.startedAt = _clock();
       if (config.autoTrack) unawaited(track('app.foreground'));
       inAppMessages.onForeground();
+      geofencing.onForeground();
       unawaited(_queue.flush(force: true));
       unawaited(_registerPushIfNeeded());
     } else if (state == AppLifecycleState.paused && !_inBackground) {
       _inBackground = true;
       if (config.autoTrack) unawaited(track('app.background'));
       inAppMessages.onBackground();
+      geofencing.onBackground();
       _endScreen();
     }
   }
@@ -555,7 +626,8 @@ class TappdSDK with WidgetsBindingObserver {
 
   /// Registers a push token right away, like the React Native SDK's
   /// `registerPushToken`. Prefer [setPushToken], which also waits for identify.
-  Future<DeliveryResult?> registerPushToken(String token, String platform) async {
+  Future<DeliveryResult?> registerPushToken(
+      String token, String platform) async {
     _pushPlatform = platform;
     _pushToken = token.trim();
     await _storage.setString(StorageKeys.pushToken, _pushToken!);
@@ -736,6 +808,52 @@ class TappdSDK with WidgetsBindingObserver {
   }
 
   // ---------------------------------------------------------------------------
+  // Geofences
+  // ---------------------------------------------------------------------------
+
+  /// The geofences this device should watch: the nearest ones to [position]
+  /// (up to the phone's limit), or the latest ones without a position.
+  /// [geofencing] calls this for you; use it directly only if you manage the
+  /// watched regions yourself.
+  Future<TappdGeofenceList> getGeofences({TappdLatLng? position}) async {
+    final ok = position != null && position.isValid;
+    final res = await _api.get('/geofences', {
+      if (ok) 'latitude': position.latitude.toString(),
+      if (ok) 'longitude': position.longitude.toString(),
+    });
+    final data = res['data'];
+    return data is Map
+        ? TappdGeofenceList.fromJson(Map<String, dynamic>.from(data))
+        : const TappdGeofenceList();
+  }
+
+  /// Records a crossing for the current customer: Tappd saves
+  /// `geofence.entered`, `geofence.exited` or `geofence.dwelled`. Queued and
+  /// retried like [track]. [geofencing] calls this for you; use it directly
+  /// only if you watch regions and time dwell yourself.
+  Future<DeliveryResult> reportGeofenceEvent(
+      String geofenceId, TappdGeofenceTrigger trigger,
+      {TappdLatLng? position, DateTime? at}) async {
+    try {
+      final ok = position != null && position.isValid;
+      return await _queue.enqueue('/geofences/events', {
+        'geofenceId': geofenceId,
+        'trigger': trigger.name,
+        'userId': _userId ?? _anonymousId,
+        'external_id': _externalId,
+        'anonymousId': _anonymousId,
+        'sessionId': _session?.id,
+        if (ok) 'latitude': position.latitude,
+        if (ok) 'longitude': position.longitude,
+        'timestamp': (at ?? _clock()).toUtc().toIso8601String(),
+      });
+    } catch (e) {
+      _log('Geofence report failed: $e');
+      return DeliveryResult(DeliveryStatus.dropped, error: e);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Queue callbacks
   // ---------------------------------------------------------------------------
 
@@ -804,10 +922,8 @@ class TappdSDK with WidgetsBindingObserver {
     final key = '${request.body['external_id']}|${request.body['pushToken']}';
     if (_pushRegistrationInFlight == key) _pushRegistrationInFlight = null;
     if (result.isDelivered) {
-      await _storage.setString(
-          StorageKeys.pushRegistration,
-          jsonEncode(
-              {'key': key, 'at': _clock().toUtc().toIso8601String()}));
+      await _storage.setString(StorageKeys.pushRegistration,
+          jsonEncode({'key': key, 'at': _clock().toUtc().toIso8601String()}));
       _log('Push token registered');
     } else {
       // 404 means the customer doesn't exist yet: identify() registers again.
@@ -858,6 +974,7 @@ class TappdSDK with WidgetsBindingObserver {
     if (_observing) WidgetsBinding.instance.removeObserver(this);
     _queue.dispose();
     inAppMessages.dispose();
+    geofencing.dispose();
     _api.close();
     if (identical(_instance, this)) _instance = null;
   }
@@ -934,10 +1051,12 @@ class _IamBridge implements IamSdkBridge {
   @override
   String? get sessionId => _sdk._session?.id;
   @override
-  Future<DeliveryResult> track(String eventName, Map<String, Object?> properties) =>
+  Future<DeliveryResult> track(
+          String eventName, Map<String, Object?> properties) =>
       _sdk.track(eventName, properties);
   @override
-  Future<void> recordTouch(Map<String, dynamic> message, String touchType) async {
+  Future<void> recordTouch(
+      Map<String, dynamic> message, String touchType) async {
     String? s(Object? v) => v == null || v == '' ? null : v.toString();
     await _sdk._attribution.record(
       channel: 'in_app_message',

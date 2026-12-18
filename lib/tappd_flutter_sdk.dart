@@ -18,11 +18,24 @@ export 'src/iam/widgets/message_view.dart' show IamMessageView, IamDismiss;
 export 'src/iam/widgets/html_block.dart' show IamHtmlBuilder;
 export 'src/device_info.dart'
     show TappdDeviceInfo, TappdDeviceInfoProvider, PlatformDeviceInfoProvider;
+export 'src/geofencing.dart'
+    show
+        TappdGeofence,
+        TappdGeofenceList,
+        TappdGeofenceMonitor,
+        TappdGeofenceTrigger,
+        TappdGeofencing,
+        TappdLatLng,
+        tappdDistanceMeters;
 export 'src/navigator_observer.dart';
 export 'src/push_binding.dart';
 export 'src/push_message.dart';
 export 'src/request_queue.dart' show DeliveryResult, DeliveryStatus;
 export 'src/storage.dart'
-    show TappdStorage, SharedPreferencesStorage, MemoryStorage;
+    show
+        TappdStorage,
+        ReloadableStorage,
+        SharedPreferencesStorage,
+        MemoryStorage;
 export 'src/tappd_sdk.dart';
 export 'src/version.dart' show sdkVersion;
