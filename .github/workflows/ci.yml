@@ -35,7 +35,8 @@ jobs:
 
   ios:
     name: iOS simulator
-    runs-on: macos-15
+    # firebase-ios-sdk 13 needs Swift 6.2, so Xcode 26. macos-15 defaults to an older one.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
